@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import { alertBuzzerService } from '../alertBuzzerService';
 import { shortageDetectionService } from '../shortageDetectionService';
 import { nearExpiryService } from '../nearExpiryService';
-import { runServerAlertScan } from '../../server/telegramServerMiddleware';
+import { runServerAlertScan } from '../../../../Backend/server/telegramServerMiddleware';
 import type { BloodGroup } from '../../types';
 
 describe('Seva Sathi Alert Buzzer & Automated Notification System', () => {

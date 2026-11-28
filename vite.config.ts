@@ -1,7 +1,7 @@
 import react from '@vitejs/plugin-react'
 import { defineConfig, loadEnv, type Plugin } from 'vite'
-import { handleGroqChatRequest } from './src/server/groqServerMiddleware.ts'
-import { handleTelegramRoutes, startTelegramPolling, startAutomaticAlertScheduler } from './src/server/telegramServerMiddleware.ts'
+import { handleGroqChatRequest } from './Backend/server/groqServerMiddleware.ts'
+import { handleTelegramRoutes, startTelegramPolling, startAutomaticAlertScheduler } from './Backend/server/telegramServerMiddleware.ts'
 
 function apiServerPlugin(): Plugin {
   return {
@@ -41,6 +41,11 @@ export default defineConfig(({ mode }) => {
   Object.assign(process.env, env);
 
   return {
+    root: 'Frontend',
+    build: {
+      outDir: '../dist',
+      emptyOutDir: true,
+    },
     plugins: [react(), apiServerPlugin()],
   };
 });

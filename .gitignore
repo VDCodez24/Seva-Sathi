@@ -13,6 +13,11 @@ dist-ssr
 *.local
 .env
 .env*.local
+# .env.example
+
+
+# Vercel
+.vercel
 
 # Editor directories and files
 .vscode/*

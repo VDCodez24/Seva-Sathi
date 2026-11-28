@@ -278,7 +278,7 @@ describe('SevaSetu: Strict Role-Based Access Control (RBAC) & Route Protection S
   // ==========================================================================
   describe('6. Database Row-Level Security Migration Validation', () => {
     it('verifies that the RLS migration file exists and enforces policies for all 5 roles', () => {
-      const migrationPath = path.resolve(__dirname, '../../../supabase/migrations/20261018_sevasetu_strict_rbac_rls.sql');
+      const migrationPath = path.resolve(__dirname, '../../../../Backend/supabase/migrations/20261018_sevasetu_strict_rbac_rls.sql');
       expect(fs.existsSync(migrationPath)).toBe(true);
 
       const content = fs.readFileSync(migrationPath, 'utf8');
