@@ -10,6 +10,8 @@ CREATE TABLE IF NOT EXISTS public.blood_inventory (
   blood_group VARCHAR(8) NOT NULL,
   available_quantity NUMERIC(6, 2) NOT NULL DEFAULT 0.0 CHECK (available_quantity >= 0),
   reserved_quantity NUMERIC(6, 2) NOT NULL DEFAULT 0.0 CHECK (reserved_quantity >= 0),
+  status VARCHAR(16) NOT NULL DEFAULT 'optimal' CHECK (status IN ('optimal', 'attention', 'critical')),
+  expiry_date DATE,
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   last_verified_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   UNIQUE(hospital_id, blood_group)
@@ -46,6 +48,9 @@ RETURNS TRIGGER AS $$
 BEGIN
   IF OLD.status = 'VERIFIED' THEN
     RAISE EXCEPTION 'Immutable Ledger Invariant: Verified transaction % cannot be updated or deleted.', OLD.transaction_id;
+  END IF;
+  IF TG_OP = 'DELETE' THEN
+    RETURN OLD;
   END IF;
   RETURN NEW;
 END;

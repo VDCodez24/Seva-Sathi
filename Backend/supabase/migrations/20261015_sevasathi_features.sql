@@ -62,7 +62,7 @@ CREATE TABLE IF NOT EXISTS public.inventory_imports (
   applied_at TIMESTAMPTZ
 );
 
-CREATE INDEX IF NOT EXISTS idx_inventory_imports_bank ON public.inventory_imports(blood_bank_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_inventory_imports_bank ON public.inventory_imports(blood_bank_id, uploaded_at DESC);
 
 -- ----------------------------------------------------------------------------
 -- 3. DONOR PROFILES TABLE (Verified Volunteer Network)
@@ -144,6 +144,10 @@ BEGIN
     RETURN jsonb_build_object('success', false, 'error', 'Alert is already claimed or expired');
   END IF;
 
+  IF v_alert.response_deadline < NOW() OR v_alert.expiry_timestamp < NOW() THEN
+    RETURN jsonb_build_object('success', false, 'error', 'Alert deadline or unit expiry has already passed');
+  END IF;
+
   v_reservation_id := 'RES-EXP-' || to_char(NOW(), 'YYYYMMDD') || '-' || substr(md5(random()::text), 1, 6);
 
   -- Update alert status
@@ -180,9 +184,9 @@ BEGIN
     v_alert.blood_group,
     v_alert.quantity_units,
     'ACTIVE',
-    v_alert.response_deadline,
+    LEAST(v_alert.response_deadline, v_alert.expiry_timestamp),
     p_transfusion_officer,
-    'Near-Expiry Rescue claim for: ' || p_clinical_indication
+    'Near-Expiry Rescue claim for: ' || COALESCE(p_clinical_indication, 'Emergency clinical transfusion')
   );
 
   RETURN jsonb_build_object(

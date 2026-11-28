@@ -71,6 +71,11 @@ CREATE TABLE IF NOT EXISTS public.blood_inventory (
   UNIQUE(hospital_id, blood_group)
 );
 
+-- Ensure columns exist if blood_inventory was created by an earlier migration
+ALTER TABLE public.blood_inventory
+  ADD COLUMN IF NOT EXISTS status VARCHAR(16) NOT NULL DEFAULT 'optimal',
+  ADD COLUMN IF NOT EXISTS expiry_date DATE;
+
 -- ----------------------------------------------------------------------------
 -- 4. IMMUTABLE TRANSACTION LEDGER (Source of Truth for All Blood Movement)
 -- ----------------------------------------------------------------------------
@@ -104,6 +109,9 @@ RETURNS TRIGGER AS $$
 BEGIN
   IF OLD.status = 'VERIFIED' THEN
     RAISE EXCEPTION 'Immutable Ledger Invariant: Verified transaction % cannot be updated or deleted.', OLD.transaction_id;
+  END IF;
+  IF TG_OP = 'DELETE' THEN
+    RETURN OLD;
   END IF;
   RETURN NEW;
 END;
@@ -646,15 +654,29 @@ VALUES
 ON CONFLICT (blood_bank_id, blood_group) DO NOTHING;
 
 -- ----------------------------------------------------------------------------
--- 15. ENABLE SUPABASE REALTIME PUBLICATION
+-- 15. ENABLE SUPABASE REALTIME PUBLICATION (Idempotent)
 -- ----------------------------------------------------------------------------
-ALTER PUBLICATION supabase_realtime ADD TABLE 
-  public.organizations,
-  public.profiles,
-  public.blood_inventory,
-  public.blood_inventory_transactions,
-  public.blood_requests,
-  public.blood_reservations,
-  public.blood_transfers,
-  public.audit_logs,
-  public.notifications;
+DO $$
+DECLARE
+  tbl TEXT;
+  tables TEXT[] := ARRAY[
+    'organizations',
+    'profiles',
+    'blood_inventory',
+    'blood_inventory_transactions',
+    'blood_requests',
+    'blood_reservations',
+    'blood_transfers',
+    'audit_logs',
+    'notifications'
+  ];
+BEGIN
+  FOREACH tbl IN ARRAY tables LOOP
+    IF NOT EXISTS (
+      SELECT 1 FROM pg_publication_tables
+      WHERE pubname = 'supabase_realtime' AND schemaname = 'public' AND tablename = tbl
+    ) THEN
+      EXECUTE format('ALTER PUBLICATION supabase_realtime ADD TABLE public.%I', tbl);
+    END IF;
+  END LOOP;
+END $$;

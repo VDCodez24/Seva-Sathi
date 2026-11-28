@@ -17,7 +17,7 @@ BEGIN
     -- Check user profiles table first
     SELECT LOWER(role) INTO v_role 
     FROM public.profiles 
-    WHERE id = auth.uid()::text OR email = auth.jwt()->>'email'
+    WHERE id = auth.uid() OR auth_user_id = auth.uid() OR email = auth.jwt()->>'email'
     LIMIT 1;
 
     IF v_role IS NOT NULL THEN
@@ -46,7 +46,7 @@ DECLARE
 BEGIN
     SELECT organization_id INTO v_org_id 
     FROM public.profiles 
-    WHERE id = auth.uid()::text OR email = auth.jwt()->>'email'
+    WHERE id = auth.uid() OR auth_user_id = auth.uid() OR email = auth.jwt()->>'email'
     LIMIT 1;
 
     IF v_org_id IS NOT NULL THEN
@@ -85,7 +85,8 @@ ALTER TABLE public.audit_logs ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS "profiles_select_own_or_admin" ON public.profiles;
 CREATE POLICY "profiles_select_own_or_admin" ON public.profiles
 FOR SELECT USING (
-    auth.uid()::text = id 
+    auth.uid() = id 
+    OR auth.uid() = auth_user_id
     OR email = auth.jwt()->>'email'
     OR public.current_user_role() = 'admin'
     OR (organization_id IS NOT NULL AND organization_id = public.current_user_org_id())
@@ -94,7 +95,7 @@ FOR SELECT USING (
 DROP POLICY IF EXISTS "profiles_update_own" ON public.profiles;
 CREATE POLICY "profiles_update_own" ON public.profiles
 FOR UPDATE USING (
-    auth.uid()::text = id OR public.current_user_role() = 'admin'
+    auth.uid() = id OR auth.uid() = auth_user_id OR public.current_user_role() = 'admin'
 );
 
 -- ============================================================================
