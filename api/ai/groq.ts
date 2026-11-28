@@ -1,5 +1,5 @@
 import type { IncomingMessage, ServerResponse } from 'http';
-import { handleGroqChatRequest } from '../../Backend/server/groqServerMiddleware';
+import { handleGroqChatRequest } from '../../Backend/server/groqServerMiddleware.js';
 
 // Disable Vercel's body parser so the existing streaming handler works
 export const config = { api: { bodyParser: false } };

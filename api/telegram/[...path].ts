@@ -1,5 +1,5 @@
 import type { IncomingMessage, ServerResponse } from 'http';
-import { handleTelegramRoutes } from '../../Backend/server/telegramServerMiddleware';
+import { handleTelegramRoutes } from '../../Backend/server/telegramServerMiddleware.js';
 
 // Disable Vercel's body parser so the existing streaming handler works
 export const config = { api: { bodyParser: false } };
