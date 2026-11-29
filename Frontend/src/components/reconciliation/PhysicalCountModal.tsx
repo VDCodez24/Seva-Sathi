@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { NumericInput } from '../common/NumericInput';
 import type { BloodGroup } from '../../types';
 import type { ReconciliationRecord } from '../../types/transaction';
 import { X, AlertTriangle } from 'lucide-react';
@@ -126,12 +127,11 @@ const PhysicalCountModalContent: React.FC<{
             <label className="text-xs font-semibold uppercase tracking-wider text-slate-600 block">
               Verified Physical Count (Units / Litres) *
             </label>
-            <input
-              type="number"
+            <NumericInput
               step="0.5"
-              min="0"
+              min={0}
               value={physicalCount}
-              onChange={(e) => setPhysicalCount(parseFloat(e.target.value) || 0)}
+              onChange={(val) => setPhysicalCount(val)}
               className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 font-mono text-base font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-red-100 focus:border-[#C1272D]"
               required
             />

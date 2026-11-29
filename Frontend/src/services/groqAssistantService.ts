@@ -23,6 +23,8 @@ export class GroqAssistantService {
     conversationHistory: ChatMessage[];
     userRole: string;
     organizationId?: string;
+    currentPath?: string;
+    networkSummary?: string;
   }): Promise<ChatMessage> {
     const formattedMessages = [
       ...params.conversationHistory.slice(-6).map((m) => ({
@@ -45,6 +47,8 @@ export class GroqAssistantService {
           messages: formattedMessages,
           userRole: params.userRole,
           organizationId: params.organizationId,
+          currentPath: params.currentPath,
+          networkSummary: params.networkSummary,
         }),
       });
 

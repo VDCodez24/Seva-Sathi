@@ -56,30 +56,6 @@ export const RegisterPage: React.FC = () => {
     navigate('/setup-inventory');
   };
 
-  const fillSampleData = (type: OrganizationType) => {
-    setOrgType(type);
-    if (type === 'hospital') {
-      setOrgName('St. Jude Apex Trauma Center');
-      setOrgId('HOSP-IND-9021');
-      setAddress('742 Healthcare Boulevard, Sector 12');
-      setCity('New Delhi');
-      setContactNumber('+91 11 2890 4400');
-      setAdminName('Dr. Aris Thorne, MD');
-      setEmail('aris.thorne@apextrauma.org');
-      setPassword('securePass2026');
-    } else {
-      setOrgName('National Red Cross Blood Center');
-      setOrgId('BANK-DEL-401');
-      setAddress('18 Blood Transfusion Road');
-      setCity('New Delhi');
-      setContactNumber('+91 11 2341 8900');
-      setAdminName('Suresh Raman, Operations Head');
-      setEmail('s.raman@redcrossregional.org');
-      setPassword('securePass2026');
-    }
-    setErrors({});
-  };
-
   return (
     <div className="py-12 sm:py-16 px-4 sm:px-6 lg:px-8 max-w-3xl mx-auto">
       {/* Progress Steps Header */}
@@ -103,23 +79,6 @@ export const RegisterPage: React.FC = () => {
             <p className="text-xs sm:text-sm text-[#64748B] mt-1">
               Join the SevaSetu predictive blood network to coordinate inventory and prevent shortages.
             </p>
-          </div>
-
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => fillSampleData('hospital')}
-              className="text-[11px] font-mono text-slate-600 bg-slate-100 hover:bg-slate-200 px-2.5 py-1 rounded transition-colors cursor-pointer"
-            >
-              Fill Sample Hospital
-            </button>
-            <button
-              type="button"
-              onClick={() => fillSampleData('blood_bank')}
-              className="text-[11px] font-mono text-slate-600 bg-slate-100 hover:bg-slate-200 px-2.5 py-1 rounded transition-colors cursor-pointer"
-            >
-              Fill Sample Bank
-            </button>
           </div>
         </div>
 

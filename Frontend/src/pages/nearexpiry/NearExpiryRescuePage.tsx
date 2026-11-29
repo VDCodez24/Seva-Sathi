@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { NumericInput } from '../../components/common/NumericInput';
 import {
   Clock,
   AlertTriangle,
@@ -586,12 +587,12 @@ export const NearExpiryRescuePage: React.FC = () => {
                   <label className="block font-semibold text-slate-700 mb-1">
                     Units (Quantity)
                   </label>
-                  <input
-                    type="number"
-                    min="1"
+                  <NumericInput
+                    min={1}
                     step="0.5"
+                    fallbackValue={0}
                     value={publishQuantity}
-                    onChange={(e) => setPublishQuantity(parseFloat(e.target.value) || 1)}
+                    onChange={(val) => setPublishQuantity(val)}
                     className="w-full px-3 py-2 rounded-lg border border-slate-300 font-mono"
                   />
                 </div>

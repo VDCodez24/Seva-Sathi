@@ -1,6 +1,7 @@
 import React from 'react';
 import type { BloodGroup } from '../../types';
 import { Minus, Plus } from 'lucide-react';
+import { NumericInput } from './NumericInput';
 
 interface BloodGroupCardProps {
   group: BloodGroup;
@@ -52,14 +53,6 @@ export const BloodGroupCard: React.FC<BloodGroupCardProps> = ({
     }
   };
 
-  const handleDirectInput = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const val = parseInt(e.target.value, 10);
-    if (onChange) {
-      if (isNaN(val)) onChange(0);
-      else onChange(Math.max(minUnits, Math.min(maxUnits, val)));
-    }
-  };
-
   return (
     <div
       className={`bg-white rounded-lg p-4 border transition-all duration-200 shadow-sm ${statusBorderColors[computedStatus]} flex flex-col justify-between`}
@@ -91,13 +84,13 @@ export const BloodGroupCard: React.FC<BloodGroupCardProps> = ({
               <Minus className="w-3.5 h-3.5" />
             </button>
             <div className="relative flex-1">
-              <input
+              <NumericInput
                 id={`blood-input-${group}`}
-                type="number"
+                integer
                 min={minUnits}
                 max={maxUnits}
                 value={units}
-                onChange={handleDirectInput}
+                onChange={(val) => onChange?.(val)}
                 className="w-full text-center font-mono font-medium text-base h-8 bg-slate-50 border border-slate-200 rounded focus:bg-white focus:outline-none focus:ring-1 focus:ring-[#1E4C8A] text-[#0F172A]"
               />
             </div>

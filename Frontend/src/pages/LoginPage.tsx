@@ -16,10 +16,12 @@ import {
   Clock,
   Eye,
   EyeOff,
-  Sparkles,
+  User,
+  CheckCircle2,
 } from 'lucide-react';
 
 export type LoginRole = 'hospital' | 'admin' | 'ngo' | 'donor' | 'blood_bank';
+type AuthMode = 'signin' | 'signup';
 
 interface RoleConfig {
   id: LoginRole;
@@ -28,21 +30,14 @@ interface RoleConfig {
   badge: string;
   icon: React.ComponentType<{ className?: string }>;
   heading: string;
+  signupHeading: string;
   subheading: string;
   emailLabel: string;
   emailPlaceholder: string;
-  defaultEmail: string;
-  defaultPassword: string;
   buttonText: string;
+  signupButtonText: string;
   dashboardRoute: string;
-  demoUser: {
-    name: string;
-    role: UserRole;
-    title: string;
-    org: string;
-    email: string;
-    badge: string;
-  };
+  allowSelfSignup: boolean;
   registerLink?: {
     prompt: string;
     text: string;
@@ -58,24 +53,17 @@ const ROLE_CONFIGS: Record<LoginRole, RoleConfig> = {
     badge: 'Clinical',
     icon: Building2,
     heading: 'Hospital Account Login',
+    signupHeading: 'Create Hospital Account',
     subheading: 'Clinical blood inventory, emergency requisition & cold-chain intake',
     emailLabel: 'Hospital Administrator Email',
-    emailPlaceholder: 'hospital.admin@sevasathi.org',
-    defaultEmail: 'hospital.admin@raktsetu.org',
-    defaultPassword: 'demoHospitalPass2026!',
+    emailPlaceholder: 'name@hospital.org',
     buttonText: 'Sign In as Hospital Administrator',
+    signupButtonText: 'Create Hospital Account',
     dashboardRoute: '/hospital/dashboard',
-    demoUser: {
-      name: 'Dr. Rajesh Verma',
-      role: 'hospital',
-      title: 'Chief Medical Officer',
-      org: 'Metropolitan Trauma & General Hospital',
-      email: 'hospital.admin@raktsetu.org',
-      badge: 'Hospital Admin',
-    },
+    allowSelfSignup: true,
     registerLink: {
       prompt: 'New clinical healthcare facility?',
-      text: 'Register Facility Application',
+      text: 'Complete Full Facility Onboarding',
       url: '/register/hospital',
     },
   },
@@ -86,21 +74,14 @@ const ROLE_CONFIGS: Record<LoginRole, RoleConfig> = {
     badge: 'Command',
     icon: ShieldCheck,
     heading: 'Administrator Login',
+    signupHeading: 'Administrator Access',
     subheading: 'State healthcare command center, facility verification & audit oversight',
     emailLabel: 'State Administrator Email',
-    emailPlaceholder: 'admin@sevasathi.org',
-    defaultEmail: 'admin@raktsetu.org',
-    defaultPassword: 'demoAdminPass2026!',
+    emailPlaceholder: 'admin@organization.org',
     buttonText: 'Sign In as Administrator',
+    signupButtonText: 'Sign In as Administrator',
     dashboardRoute: '/admin/command-center',
-    demoUser: {
-      name: 'State Medical Administrator',
-      role: 'admin',
-      title: 'Director of Healthcare Oversight',
-      org: 'SevaSetu State Control Center',
-      email: 'admin@raktsetu.org',
-      badge: 'Super Admin',
-    },
+    allowSelfSignup: false,
     registerLink: {
       prompt: 'Administrative access inquiries?',
       text: 'Contact State Directorate of Health',
@@ -114,24 +95,17 @@ const ROLE_CONFIGS: Record<LoginRole, RoleConfig> = {
     badge: 'Youth & NGO',
     icon: Users,
     heading: 'NSS Organization Coordinator Login',
+    signupHeading: 'Create NSS Organization Account',
     subheading: 'Youth donation drives, camp registration & volunteer turnout telemetry',
     emailLabel: 'NSS Unit Coordinator Email',
-    emailPlaceholder: 'nss.coordinator@sevasathi.org',
-    defaultEmail: 'ngo.coordinator@sevasathi.org',
-    defaultPassword: 'demoNgoPass2026!',
+    emailPlaceholder: 'coordinator@organization.org',
     buttonText: 'Sign In as NSS Coordinator',
+    signupButtonText: 'Register NSS Coordinator Account',
     dashboardRoute: '/ngo/campaigns',
-    demoUser: {
-      name: 'Anjali Sharma',
-      role: 'ngo',
-      title: 'NSS Regional Coordinator',
-      org: 'National Service Scheme Youth Alliance',
-      email: 'ngo.coordinator@sevasathi.org',
-      badge: 'NSS Coordinator',
-    },
+    allowSelfSignup: true,
     registerLink: {
-      prompt: 'New NSS unit or blood donation NGO?',
-      text: 'Register Youth Organization',
+      prompt: 'Need full organization & inventory setup?',
+      text: 'Register Organization',
       url: '/register',
     },
   },
@@ -142,26 +116,14 @@ const ROLE_CONFIGS: Record<LoginRole, RoleConfig> = {
     badge: 'Lifesaver',
     icon: Heart,
     heading: 'Donor Account Login',
+    signupHeading: 'Join Volunteer Donor Network',
     subheading: 'Voluntary blood donor hub, emergency alert matching & digital passes',
-    emailLabel: 'Registered Donor Email',
-    emailPlaceholder: 'donor@sevasathi.org',
-    defaultEmail: 'donor@sevasathi.org',
-    defaultPassword: 'demoDonorPass2026!',
+    emailLabel: 'Donor Email Address',
+    emailPlaceholder: 'you@example.com',
     buttonText: 'Sign In to Donor Portal',
+    signupButtonText: 'Create Donor Account',
     dashboardRoute: '/donor/portal',
-    demoUser: {
-      name: 'Amitabh Sen',
-      role: 'donor',
-      title: 'Universal O+ Donor (Tier 3 Hero)',
-      org: 'Volunteer Blood Donor Network',
-      email: 'donor@sevasathi.org',
-      badge: 'Active Donor',
-    },
-    registerLink: {
-      prompt: 'Want to register as a voluntary lifesaver?',
-      text: 'Join Volunteer Donor Network',
-      url: '/donor/portal',
-    },
+    allowSelfSignup: true,
   },
   blood_bank: {
     id: 'blood_bank',
@@ -170,24 +132,17 @@ const ROLE_CONFIGS: Record<LoginRole, RoleConfig> = {
     badge: 'Depot',
     icon: Boxes,
     heading: 'Blood Bank Account Login',
+    signupHeading: 'Create Blood Bank Account',
     subheading: 'Regional blood component storage, testing labs & apheresis depots',
     emailLabel: 'Blood Bank Officer Email',
-    emailPlaceholder: 'bloodbank@sevasathi.org',
-    defaultEmail: 'bloodbank@raktsetu.org',
-    defaultPassword: 'demoBloodBankPass2026!',
+    emailPlaceholder: 'officer@bloodbank.org',
     buttonText: 'Sign In as Blood Bank Officer',
+    signupButtonText: 'Create Blood Bank Account',
     dashboardRoute: '/blood-bank/dashboard',
-    demoUser: {
-      name: 'Suresh Nair',
-      role: 'blood_bank',
-      title: 'Head of Transfusion Services',
-      org: 'Central City Blood Depot & Apheresis Unit',
-      email: 'bloodbank@raktsetu.org',
-      badge: 'Depot Lead',
-    },
+    allowSelfSignup: true,
     registerLink: {
-      prompt: 'New blood bank depot or testing lab?',
-      text: 'Register Blood Bank Depot',
+      prompt: 'New blood bank depot with initial stock?',
+      text: 'Complete Full Depot Onboarding',
       url: '/register',
     },
   },
@@ -196,56 +151,78 @@ const ROLE_CONFIGS: Record<LoginRole, RoleConfig> = {
 export const LoginPage: React.FC = () => {
   const navigate = useNavigate();
   const location = useLocation();
-  const { login, loginWithDemo } = useAuth();
+  const { login, signUp } = useAuth();
 
-  // Selected role context: exactly five roles
-  const [selectedRole, setSelectedRole] = useState<LoginRole>('hospital');
+  const searchParams = new URLSearchParams(location.search);
+  const initialRoleParam = searchParams.get('role') as LoginRole | null;
+  const initialModeParam = searchParams.get('mode') === 'signup' ? 'signup' : 'signin';
+
+  const validInitialRole: LoginRole =
+    initialRoleParam && initialRoleParam in ROLE_CONFIGS ? initialRoleParam : 'hospital';
+
+  const [selectedRole, setSelectedRole] = useState<LoginRole>(validInitialRole);
+  const [authMode, setAuthMode] = useState<AuthMode>(
+    ROLE_CONFIGS[validInitialRole].allowSelfSignup ? initialModeParam : 'signin'
+  );
   const [isStaffLogin, setIsStaffLogin] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
 
   const currentConfig = ROLE_CONFIGS[selectedRole];
 
-  const [email, setEmail] = useState(currentConfig.defaultEmail);
-  const [password, setPassword] = useState(currentConfig.defaultPassword);
+  const [fullName, setFullName] = useState('');
+  const [orgName, setOrgName] = useState('');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState('');
   const [pendingNotice, setPendingNotice] = useState<string | null>(null);
+  const [successNotice, setSuccessNotice] = useState<string | null>(null);
 
   const handleRoleChange = (newRole: LoginRole) => {
     setSelectedRole(newRole);
     setIsStaffLogin(false);
     setError('');
     setPendingNotice(null);
+    setSuccessNotice(null);
+    setEmail('');
+    setPassword('');
+    setConfirmPassword('');
+    if (!ROLE_CONFIGS[newRole].allowSelfSignup && authMode === 'signup') {
+      setAuthMode('signin');
+    }
+  };
 
-    const targetConfig = ROLE_CONFIGS[newRole];
-    setEmail(targetConfig.defaultEmail);
-    setPassword(targetConfig.defaultPassword);
+  const handleModeChange = (mode: AuthMode) => {
+    setAuthMode(mode);
+    setError('');
+    setPendingNotice(null);
+    setSuccessNotice(null);
+    setPassword('');
+    setConfirmPassword('');
   };
 
   const handleStaffToggle = () => {
-    const nextStaff = !isStaffLogin;
-    setIsStaffLogin(nextStaff);
+    setIsStaffLogin((prev) => !prev);
     setError('');
-    if (nextStaff) {
-      setEmail('hospital.staff@raktsetu.org');
-      setPassword('demoStaffPass2026!');
-    } else {
-      setEmail(ROLE_CONFIGS.hospital.defaultEmail);
-      setPassword(ROLE_CONFIGS.hospital.defaultPassword);
-    }
+    setSuccessNotice(null);
   };
 
   const isAuthorizedForPath = (role: UserRole, path: string): boolean => {
     if (path.startsWith('/admin')) return role === 'admin';
     if (path.startsWith('/hospital')) return role === 'hospital' || role === 'hospital_staff';
-    if (path.startsWith('/blood-bank') || path.startsWith('/near-expiry') || path.startsWith('/inventory')) return role === 'blood_bank' || role === 'admin';
-    if (path.startsWith('/ngo') || path.startsWith('/organizer') || path.startsWith('/telemetry')) return role === 'ngo' || role === 'admin';
+    if (path.startsWith('/blood-bank') || path.startsWith('/near-expiry') || path.startsWith('/inventory')) {
+      return role === 'blood_bank' || role === 'admin';
+    }
+    if (path.startsWith('/ngo') || path.startsWith('/organizer') || path.startsWith('/telemetry')) {
+      return role === 'ngo' || role === 'admin';
+    }
     if (path.startsWith('/donor')) return role === 'donor' || role === 'admin';
     return false;
   };
 
   const handleSuccessfulRedirect = (role: UserRole) => {
-    const fromPath = (location.state as any)?.from?.pathname;
+    const fromPath = (location.state as { from?: { pathname?: string } } | null)?.from?.pathname;
     if (fromPath && fromPath !== '/login' && fromPath !== '/unauthorized' && isAuthorizedForPath(role, fromPath)) {
       navigate(fromPath, { replace: true });
       return;
@@ -268,16 +245,63 @@ export const LoginPage: React.FC = () => {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!email || !password) {
-      setError('Please provide your registered email and password.');
-      return;
-    }
     setError('');
     setPendingNotice(null);
-    setIsLoading(true);
+    setSuccessNotice(null);
+
+    if (!email.trim() || !password) {
+      setError('Please provide your email and password.');
+      return;
+    }
 
     const targetRole: UserRole = isStaffLogin ? 'hospital_staff' : currentConfig.targetRole;
 
+    if (authMode === 'signup') {
+      if (!fullName.trim()) {
+        setError('Please enter your full name.');
+        return;
+      }
+      if (password.length < 6) {
+        setError('Password must be at least 6 characters.');
+        return;
+      }
+      if (password !== confirmPassword) {
+        setError('Passwords do not match.');
+        return;
+      }
+
+      setIsLoading(true);
+      try {
+        const result = await signUp({
+          email,
+          password,
+          fullName,
+          role: targetRole,
+          orgName: orgName.trim() || undefined,
+        });
+        setIsLoading(false);
+
+        if (result.requiresEmailConfirmation) {
+          setSuccessNotice(
+            'Account created! Please check your email inbox to confirm your address, then sign in.'
+          );
+          setAuthMode('signin');
+          setPassword('');
+          setConfirmPassword('');
+          return;
+        }
+
+        if (result.session) {
+          handleSuccessfulRedirect(result.session.role);
+        }
+      } catch (err: unknown) {
+        setIsLoading(false);
+        setError(err instanceof Error ? err.message : 'Unable to create account.');
+      }
+      return;
+    }
+
+    setIsLoading(true);
     try {
       const session = await login(email, password, targetRole);
       setIsLoading(false);
@@ -292,22 +316,6 @@ export const LoginPage: React.FC = () => {
     } catch (err: unknown) {
       setIsLoading(false);
       const msg = err instanceof Error ? err.message : 'Authentication failed. Please verify credentials.';
-      setError(msg);
-    }
-  };
-
-  const handleQuickDemo = async (role: UserRole) => {
-    setIsLoading(true);
-    setError('');
-    setPendingNotice(null);
-
-    try {
-      const session = await loginWithDemo(role);
-      setIsLoading(false);
-      handleSuccessfulRedirect(session.role);
-    } catch (err: unknown) {
-      setIsLoading(false);
-      const msg = err instanceof Error ? err.message : 'Demo login failed.';
       setError(msg);
     }
   };
@@ -340,13 +348,13 @@ export const LoginPage: React.FC = () => {
           </p>
         </div>
 
-        {/* Login Card */}
+        {/* Auth Card */}
         <div className="bg-white border border-slate-200 rounded-2xl p-6 sm:p-8 shadow-xs space-y-6">
-          {/* Section 1: Exactly Five Role Panels */}
+          {/* Role Selector */}
           <div>
             <div className="flex items-center justify-between mb-2">
               <label className="block text-[11px] font-mono uppercase tracking-wider font-semibold text-slate-500">
-                Select Login Role:
+                Select Portal Role:
               </label>
               <span className="text-[10px] font-mono text-slate-400">
                 5 Authorized Portals
@@ -415,11 +423,39 @@ export const LoginPage: React.FC = () => {
             </div>
           </div>
 
+          {/* Sign In / Sign Up Mode Tabs */}
+          {currentConfig.allowSelfSignup && (
+            <div className="grid grid-cols-2 gap-1 p-1 bg-slate-100 rounded-xl border border-slate-200/70 text-xs">
+              <button
+                type="button"
+                onClick={() => handleModeChange('signin')}
+                className={`py-2 rounded-lg font-semibold transition-all cursor-pointer ${
+                  authMode === 'signin'
+                    ? 'bg-white text-slate-900 shadow-xs'
+                    : 'text-slate-500 hover:text-slate-800'
+                }`}
+              >
+                Sign In (Returning User)
+              </button>
+              <button
+                type="button"
+                onClick={() => handleModeChange('signup')}
+                className={`py-2 rounded-lg font-semibold transition-all cursor-pointer ${
+                  authMode === 'signup'
+                    ? 'bg-white text-slate-900 shadow-xs'
+                    : 'text-slate-500 hover:text-slate-800'
+                }`}
+              >
+                Create Account (First Time)
+              </button>
+            </div>
+          )}
+
           {/* Role Header Banner */}
           <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80 space-y-0.5">
             <div className="flex items-center gap-2">
               <span className="text-xs font-bold text-slate-900 font-poppins">
-                {currentConfig.heading}
+                {authMode === 'signup' ? currentConfig.signupHeading : currentConfig.heading}
               </span>
               <span className="text-[10px] font-mono px-2 py-0.2 rounded-full bg-slate-200/80 text-slate-700 font-semibold">
                 {currentConfig.label} Portal
@@ -456,12 +492,23 @@ export const LoginPage: React.FC = () => {
             </div>
           )}
 
-          {/* Error Banner with Strict Role Mismatch Explanation */}
+          {/* Success Notice */}
+          {successNotice && (
+            <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 text-xs flex items-start gap-2.5 animate-in fade-in">
+              <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+              <div className="leading-relaxed">
+                <span className="font-bold block">Registration Successful:</span>
+                <span>{successNotice}</span>
+              </div>
+            </div>
+          )}
+
+          {/* Error Banner */}
           {error && (
             <div className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs flex items-start gap-2.5 animate-in fade-in">
               <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
               <div className="leading-relaxed">
-                <span className="font-bold block">Access Denied:</span>
+                <span className="font-bold block">Authentication Error:</span>
                 <span>{error}</span>
               </div>
             </div>
@@ -480,6 +527,45 @@ export const LoginPage: React.FC = () => {
 
           {/* Credentials Form */}
           <form onSubmit={handleSubmit} className="space-y-4 text-xs">
+            {authMode === 'signup' && (
+              <>
+                <div>
+                  <label className="block font-semibold text-slate-800 mb-1">
+                    Full Name <span className="text-rose-500">*</span>
+                  </label>
+                  <div className="relative">
+                    <User className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="text"
+                      required
+                      value={fullName}
+                      onChange={(e) => setFullName(e.target.value)}
+                      className="w-full pl-9 pr-4 py-2.5 bg-slate-50 border border-slate-200 rounded-lg focus:bg-white focus:outline-none focus:ring-1 focus:ring-[#1E4C8A] text-slate-900"
+                      placeholder="Enter your full name"
+                    />
+                  </div>
+                </div>
+
+                {selectedRole !== 'donor' && (
+                  <div>
+                    <label className="block font-semibold text-slate-800 mb-1">
+                      Organization / Facility Name
+                    </label>
+                    <div className="relative">
+                      <Building2 className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                      <input
+                        type="text"
+                        value={orgName}
+                        onChange={(e) => setOrgName(e.target.value)}
+                        className="w-full pl-9 pr-4 py-2.5 bg-slate-50 border border-slate-200 rounded-lg focus:bg-white focus:outline-none focus:ring-1 focus:ring-[#1E4C8A] text-slate-900"
+                        placeholder="e.g. City General Hospital or NSS Unit"
+                      />
+                    </div>
+                  </div>
+                )}
+              </>
+            )}
+
             <div>
               <label className="block font-semibold text-slate-800 mb-1">
                 {isStaffLogin ? 'Staff Member Official Email' : currentConfig.emailLabel}
@@ -520,6 +606,25 @@ export const LoginPage: React.FC = () => {
               </div>
             </div>
 
+            {authMode === 'signup' && (
+              <div>
+                <label className="block font-semibold text-slate-800 mb-1">
+                  Confirm Password <span className="text-rose-500">*</span>
+                </label>
+                <div className="relative">
+                  <Lock className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type={showPassword ? 'text' : 'password'}
+                    required
+                    value={confirmPassword}
+                    onChange={(e) => setConfirmPassword(e.target.value)}
+                    className="w-full pl-9 pr-4 py-2.5 bg-slate-50 border border-slate-200 rounded-lg focus:bg-white focus:outline-none focus:ring-1 focus:ring-[#1E4C8A] text-slate-900 font-mono"
+                    placeholder="Re-enter password"
+                  />
+                </div>
+              </div>
+            )}
+
             <button
               type="submit"
               disabled={isLoading}
@@ -537,7 +642,13 @@ export const LoginPage: React.FC = () => {
             >
               <span>
                 {isLoading
-                  ? 'Verifying Credentials...'
+                  ? authMode === 'signup'
+                    ? 'Creating Account...'
+                    : 'Verifying Credentials...'
+                  : authMode === 'signup'
+                  ? isStaffLogin
+                    ? 'Create Hospital Staff Account'
+                    : currentConfig.signupButtonText
                   : isStaffLogin
                   ? 'Sign In as Hospital Staff'
                   : currentConfig.buttonText}
@@ -545,68 +656,6 @@ export const LoginPage: React.FC = () => {
               <ArrowRight className="w-3.5 h-3.5" />
             </button>
           </form>
-
-          {/* Section 5: One-Click Demo Access Tailored to Selected Role */}
-          <div className="pt-4 border-t border-slate-200/80 space-y-3">
-            <div className="flex items-center justify-between">
-              <span className="text-[10px] font-mono uppercase tracking-wider font-semibold text-slate-400">
-                One-Click Demo Access ({currentConfig.label})
-              </span>
-              <span className="text-[10px] font-mono text-emerald-600 font-bold bg-emerald-50 px-1.5 py-0.2 rounded border border-emerald-200">
-                Verified Test Account
-              </span>
-            </div>
-
-            {/* Primary Demo Card for Active Role */}
-            <div className="p-3 rounded-xl border border-rose-200 bg-rose-50/50 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div className="space-y-0.5">
-                <div className="flex items-center gap-2">
-                  <span className="text-xs font-bold text-slate-900">{currentConfig.demoUser.name}</span>
-                  <span className="text-[10px] font-mono font-semibold px-1.5 py-0.2 bg-white text-rose-700 rounded border border-rose-200">
-                    {currentConfig.demoUser.badge}
-                  </span>
-                </div>
-                <p className="text-[11px] text-slate-600 truncate">{currentConfig.demoUser.org}</p>
-                <p className="text-[10px] font-mono text-slate-400">{currentConfig.demoUser.email}</p>
-              </div>
-
-              <button
-                type="button"
-                onClick={() => handleQuickDemo(currentConfig.targetRole)}
-                disabled={isLoading}
-                className="px-3 py-2 rounded-lg bg-[#C1272D] hover:bg-[#A61E24] text-white text-xs font-semibold shadow-xs transition-colors shrink-0 flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
-              >
-                <Sparkles className="w-3.5 h-3.5" />
-                <span>Instant Demo Login &rarr;</span>
-              </button>
-            </div>
-
-            {/* If Hospital, also offer Hospital Staff shortcut */}
-            {selectedRole === 'hospital' && (
-              <div className="p-3 rounded-xl border border-slate-200 bg-slate-50 flex flex-col sm:flex-row sm:items-center justify-between gap-3 animate-in fade-in">
-                <div className="space-y-0.5">
-                  <div className="flex items-center gap-2">
-                    <span className="text-xs font-bold text-slate-900">Dr. Rahul Sharma</span>
-                    <span className="text-[10px] font-mono font-semibold px-1.5 py-0.2 bg-white text-slate-700 rounded border border-slate-200">
-                      Hospital Staff
-                    </span>
-                  </div>
-                  <p className="text-[11px] text-slate-600">Senior Transfusion Officer &bull; Ward OT</p>
-                  <p className="text-[10px] font-mono text-slate-400">hospital.staff@raktsetu.org</p>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => handleQuickDemo('hospital_staff')}
-                  disabled={isLoading}
-                  className="px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-900 text-white text-xs font-semibold shadow-xs transition-colors shrink-0 flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
-                >
-                  <Sparkles className="w-3.5 h-3.5" />
-                  <span>Staff Login &rarr;</span>
-                </button>
-              </div>
-            )}
-          </div>
         </div>
 
         {/* Role-Contextual Registration Link */}

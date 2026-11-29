@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { HospitalLayout } from '../../components/hospital/HospitalLayout';
+import { NumericInput } from '../../components/common/NumericInput';
 import { useAuth } from '../../context/AuthContext';
 import { useAppStore } from '../../store/appStore';
 import { useHospitalInventory } from '../../context/HospitalInventoryContext';
@@ -695,14 +696,14 @@ export const HospitalStaffDashboardPage: React.FC = () => {
                   <label className="block font-semibold text-slate-800 mb-1">
                     Issue Volume (Litres)
                   </label>
-                  <input
-                    type="number"
+                  <NumericInput
                     step="0.1"
-                    min="0.1"
+                    min={0.1}
                     max={availableInStock}
+                    fallbackValue={0}
                     required
                     value={issueQuantity}
-                    onChange={(e) => setIssueQuantity(Number(e.target.value))}
+                    onChange={(val) => setIssueQuantity(val)}
                     className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-mono text-slate-900 focus:bg-white focus:outline-none focus:ring-1 focus:ring-rose-600 font-bold"
                   />
                 </div>

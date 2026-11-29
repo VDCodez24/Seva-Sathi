@@ -1,4 +1,5 @@
 import React, { useState, useRef } from 'react';
+import { NumericInput } from '../../components/common/NumericInput';
 import {
   Upload,
   FileSpreadsheet,
@@ -646,13 +647,13 @@ Expiry Date: 2028-10-19
 
                             {/* Quantity Editable */}
                             <td className="py-2 px-3">
-                              <input
-                                type="number"
-                                min="0.5"
+                              <NumericInput
+                                min={0.5}
                                 step="0.5"
+                                fallbackValue={0}
                                 value={row.quantity}
-                                onChange={(e) =>
-                                  handleCellEdit(row.rowId, 'quantity', parseFloat(e.target.value) || 0)
+                                onChange={(val) =>
+                                  handleCellEdit(row.rowId, 'quantity', val)
                                 }
                                 className="w-16 px-2 py-1 rounded border border-slate-300 text-xs font-mono font-semibold"
                               />

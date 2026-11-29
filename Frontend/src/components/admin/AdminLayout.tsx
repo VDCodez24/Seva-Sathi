@@ -18,7 +18,6 @@ import {
   X,
   ShieldCheck,
   Radio,
-  ArrowRightLeft,
 } from 'lucide-react';
 
 interface AdminLayoutProps {
@@ -29,7 +28,7 @@ interface AdminLayoutProps {
 export const AdminLayout: React.FC<AdminLayoutProps> = ({ children, pageTitle }) => {
   const location = useLocation();
   const navigate = useNavigate();
-  const { user, logout: authLogout, loginWithDemo } = useAuth();
+  const { user, logout: authLogout } = useAuth();
   const { state } = useAppStore();
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
 
@@ -92,14 +91,6 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({ children, pageTitle })
       icon: Settings,
     },
   ];
-
-  const handleRoleSwitch = (role: 'hospital' | 'admin') => {
-    if (role === 'hospital') {
-      loginWithDemo('hospital').then(() => {
-        navigate('/hospital/dashboard');
-      });
-    }
-  };
 
   const getHealthPill = () => {
     switch (health.status) {
@@ -170,10 +161,10 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({ children, pageTitle })
 
         {/* Center / Right header stats */}
         <div className="flex items-center gap-3 sm:gap-4">
-          {/* Subtle Demo Mode Badge (Requirement #90) */}
-          <div className="flex items-center gap-1.5 text-[11px] font-mono text-slate-500 bg-slate-100/90 px-2.5 py-1 rounded-md border border-slate-200">
-            <span className="w-1.5 h-1.5 rounded-full bg-indigo-500" />
-            <span className="font-medium">DEMO MODE</span>
+          {/* Live Network Status Badge */}
+          <div className="flex items-center gap-1.5 text-[11px] font-mono text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-md border border-emerald-200">
+            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+            <span className="font-medium">LIVE NETWORK</span>
           </div>
 
           {/* Sync Engine Status */}
@@ -274,24 +265,6 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({ children, pageTitle })
                   </Link>
                 );
               })}
-            </div>
-
-            {/* Quick Cross-Role Demo Switcher (Requirement #67) */}
-            <div className="pt-4 border-t border-slate-200/80 space-y-2">
-              <div className="text-[10px] font-mono text-slate-400 uppercase tracking-wider px-1">
-                Cross-Role Demo Switcher
-              </div>
-              <button
-                type="button"
-                onClick={() => handleRoleSwitch('hospital')}
-                className="w-full flex items-center justify-between px-2.5 py-1.5 rounded bg-slate-50 hover:bg-slate-100 text-slate-700 text-xs font-medium border border-slate-200 transition-colors cursor-pointer"
-              >
-                <div className="flex items-center gap-2">
-                  <ArrowRightLeft className="w-3.5 h-3.5 text-[#C1272D]" />
-                  <span>Switch to Hospital</span>
-                </div>
-                <span className="text-[10px] font-mono text-slate-400">Node</span>
-              </button>
             </div>
           </div>
         </aside>

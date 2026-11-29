@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { NumericInput } from '../common/NumericInput';
 import { useNavigate } from 'react-router-dom';
 import type { BloodGroup } from '../../types';
 import type { RefillRecommendation } from '../../types/refill';
@@ -190,13 +191,14 @@ export const RefillRequestDialog: React.FC<RefillRequestDialogProps> = ({
                 <label className="text-xs font-semibold uppercase tracking-wider text-slate-600 block">
                   Requested Quantity (Units) *
                 </label>
-                <input
-                  type="number"
+                <NumericInput
+                  integer
                   step="1"
-                  min="1"
-                  max="40"
+                  min={1}
+                  max={40}
+                  fallbackValue={0}
                   value={requestedQuantity}
-                  onChange={(e) => setRequestedQuantity(parseInt(e.target.value) || 0)}
+                  onChange={(val) => setRequestedQuantity(val)}
                   className="w-full px-3 py-2 text-sm font-mono font-bold rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-red-100 focus:border-[#C1272D]"
                   required
                 />

@@ -16,6 +16,7 @@ import {
 import { groqAssistantService, type ChatMessage } from '../../services/groqAssistantService';
 import { voiceService, type VoicePlaybackState } from '../../services/voiceService';
 import { useAuth } from '../../context/AuthContext';
+import { useAppStore } from '../../store/appStore';
 
 export const SevaSathiAIAssistant: React.FC = () => {
   let user: any = null;
@@ -24,6 +25,14 @@ export const SevaSathiAIAssistant: React.FC = () => {
     user = auth.user;
   } catch {
     user = null;
+  }
+  let networkSummary = '';
+  try {
+    const { state } = useAppStore();
+    const orgNames = state.organizations.slice(0, 8).map((o) => `${o.name} (${o.type}, ${o.location.city})`).join('; ');
+    networkSummary = `${state.organizations.length} organizations, ${state.requests.length} requests. Facilities: ${orgNames}`;
+  } catch {
+    networkSummary = '';
   }
   const [isOpen, setIsOpen] = useState(false);
   const [inputPrompt, setInputPrompt] = useState('');
@@ -81,8 +90,10 @@ How can I assist your clinical workflow today?`,
       const reply = await groqAssistantService.sendMessage({
         prompt,
         conversationHistory: messages,
-        userRole: user?.role || 'hospital',
+        userRole: user?.role || 'guest',
         organizationId: user?.orgId,
+        currentPath: typeof window !== 'undefined' ? window.location.pathname : undefined,
+        networkSummary,
       });
 
       setMessages((prev) => [...prev, reply]);
@@ -180,7 +191,7 @@ How can I assist your clinical workflow today?`,
                   </span>
                 </div>
                 <p className="text-[11px] text-slate-400 font-sans">
-                  Role: <span className="text-slate-300 font-semibold uppercase">{user?.role || 'Guest'}</span> • Groq LLaMA-3.3
+                  Role: <span className="text-slate-300 font-semibold uppercase">{user?.role || 'Guest'}</span> • Groq AI
                 </p>
               </div>
             </div>

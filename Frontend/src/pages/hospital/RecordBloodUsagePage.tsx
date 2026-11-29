@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { HospitalLayout } from '../../components/hospital/HospitalLayout';
+import { NumericInput } from '../../components/common/NumericInput';
 import { useHospitalInventory } from '../../context/HospitalInventoryContext';
 import { useAuth } from '../../context/AuthContext';
 import { useAppStore } from '../../store/appStore';
@@ -330,13 +331,13 @@ export const RecordBloodUsagePage: React.FC = () => {
                   </span>
                 </div>
                 <div className="relative">
-                  <input
-                    type="number"
+                  <NumericInput
                     step="0.5"
-                    min="0.5"
+                    min={0.5}
                     max={availableStock > 0 ? availableStock : 10}
+                    fallbackValue={0}
                     value={quantityLitres}
-                    onChange={(e) => setQuantityLitres(parseFloat(e.target.value) || 0)}
+                    onChange={(val) => setQuantityLitres(val)}
                     className={`w-full px-3.5 py-2.5 rounded-lg border font-mono text-base font-semibold focus:outline-none focus:ring-2 ${
                       isInsufficient
                         ? 'border-rose-300 bg-rose-50/50 text-rose-900 focus:ring-rose-200'

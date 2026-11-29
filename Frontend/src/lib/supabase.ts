@@ -1,6 +1,6 @@
 import { createClient } from '@supabase/supabase-js';
-import type { BloodGroup, UserRole, OrganizationRegistrationData } from '../types';
-import type { Organization, OrganizationStatus } from '../types/organization';
+import type { BloodGroup, OrganizationRegistrationData } from '../types';
+import type { Organization } from '../types/organization';
 import type { HospitalStaff, CreateStaffInput } from '../types/staff';
 import { localEventBus } from '../sync/localEventBus';
 
@@ -10,8 +10,8 @@ const envAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY;
 const isPlaceholderUrl = !envUrl || envUrl.includes('your-project') || !envUrl.startsWith('http');
 const isPlaceholderKey = !envAnonKey || envAnonKey === 'your-anon-key';
 
-const supabaseUrl = !isPlaceholderUrl ? envUrl : 'https://fhnyhsoykmbjingtvcul.supabase.co';
-const supabaseAnonKey = !isPlaceholderKey ? envAnonKey : 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImZobnloc295a21iamluZ3R2Y3VsIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTEwMDc1ODksImV4cCI6MjEwNjU4MzU4OX0.LZbaCGEK21j-cATaPCL5YqV9V2SuS2p1POtl8utBFvg';
+const supabaseUrl = !isPlaceholderUrl ? envUrl : 'https://placeholder.supabase.co';
+const supabaseAnonKey = !isPlaceholderKey ? envAnonKey : 'placeholder-anon-key';
 
 export const supabase = createClient(supabaseUrl, supabaseAnonKey, {
   auth: {
@@ -35,67 +35,6 @@ export interface SupabaseUserProfile {
   staff_title?: string;
   status: 'ACTIVE' | 'SUSPENDED' | 'DEACTIVATED';
 }
-
-/**
- * Standardized demo user identities
- */
-export const DEMO_IDENTITIES = {
-  ADMIN: {
-    email: 'admin@raktsetu.org',
-    password: 'demoAdminPass2026!',
-    role: 'admin' as UserRole,
-    name: 'State Medical Administrator',
-    orgId: 'ORG-ADMIN-01',
-    orgName: 'RaktSetu State Control Center',
-    verificationStatus: 'VERIFIED' as OrganizationStatus,
-  },
-  HOSPITAL: {
-    email: 'hospital.admin@raktsetu.org',
-    password: 'demoHospitalPass2026!',
-    role: 'hospital' as UserRole,
-    name: 'Dr. Rajesh Verma',
-    orgId: 'ORG-HOSP-01',
-    orgName: 'Metropolitan Trauma & General Hospital',
-    verificationStatus: 'VERIFIED' as OrganizationStatus,
-  },
-  HOSPITAL_STAFF: {
-    email: 'hospital.staff@raktsetu.org',
-    password: 'demoStaffPass2026!',
-    role: 'hospital_staff' as UserRole,
-    name: 'Dr. Rahul Sharma',
-    staffTitle: 'Senior Transfusion Officer',
-    orgId: 'ORG-HOSP-01',
-    orgName: 'Metropolitan Trauma & General Hospital',
-    verificationStatus: 'VERIFIED' as OrganizationStatus,
-  },
-  BLOOD_BANK: {
-    email: 'bloodbank@raktsetu.org',
-    password: 'demoBloodBankPass2026!',
-    role: 'blood_bank' as UserRole,
-    name: 'Suresh Nair',
-    orgId: 'ORG-BANK-01',
-    orgName: 'Central City Blood Bank & Apheresis Depot',
-    verificationStatus: 'VERIFIED' as OrganizationStatus,
-  },
-  NGO: {
-    email: 'ngo.coordinator@sevasathi.org',
-    password: 'demoNgoPass2026!',
-    role: 'ngo' as UserRole,
-    name: 'Anjali Sharma',
-    orgId: 'ORG-NGO-01',
-    orgName: 'LifeStream Red Cross NGO Alliance',
-    verificationStatus: 'VERIFIED' as OrganizationStatus,
-  },
-  DONOR: {
-    email: 'donor@sevasathi.org',
-    password: 'demoDonorPass2026!',
-    role: 'donor' as UserRole,
-    name: 'Amitabh Sen',
-    orgId: 'DNR-2026-001',
-    orgName: 'Volunteer Blood Donor Network',
-    verificationStatus: 'VERIFIED' as OrganizationStatus,
-  },
-};
 
 /**
  * Haversine formula for genuine geographic distance computation (km)

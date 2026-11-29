@@ -11,14 +11,16 @@ import path from 'path';
 function getGroqApiKey(): string {
   if (process.env.GROQ_API_KEY) return process.env.GROQ_API_KEY;
   if (process.env.VITE_GROQ_API_KEY) return process.env.VITE_GROQ_API_KEY;
-  try {
-    const envPath = path.join(process.cwd(), '.env');
-    if (fs.existsSync(envPath)) {
-      const content = fs.readFileSync(envPath, 'utf-8');
-      const match = content.match(/(?:VITE_)?GROQ_API_KEY=([^\r\n]+)/);
-      if (match && match[1]) return match[1].trim();
-    }
-  } catch {}
+  for (const filename of ['.env.local', '.env']) {
+    try {
+      const envPath = path.join(process.cwd(), filename);
+      if (fs.existsSync(envPath)) {
+        const content = fs.readFileSync(envPath, 'utf-8');
+        const match = content.match(/(?:VITE_)?GROQ_API_KEY=([^\r\n]+)/);
+        if (match && match[1]) return match[1].trim();
+      }
+    } catch {}
+  }
   return '';
 }
 
@@ -274,6 +276,41 @@ function executeServerTool(name: string, args: any, userRole: string = 'hospital
   }
 }
 
+function buildSystemPrompt(userRole: string, currentPath?: string, networkSummary?: string): string {
+  return `You are SevaSetu AI (Seva Sathi), the official intelligent healthcare & blood emergency coordination assistant for the SevaSetu web platform.
+
+WEBSITE & PLATFORM KNOWLEDGE:
+- Purpose: SevaSetu prevents blood shortages before they happen by connecting Hospitals, Certified Blood Banks, NSS/Youth NGOs, Voluntary Donors, and State Administrators in real time.
+- Key Features:
+  1. Live Blood-Bank Network (/network, /hospital/network): Interactive geographic map & progressive corridor search (20 km, 40 km, 60 km) for compatible blood groups.
+  2. Predictive Stockout Forecasting (/hospital/predict): Double Exponential Smoothing (Holt-Trend) 24-hour demand & time-to-depletion projections.
+  3. Near-Expiry Blood Rescue (/hospital/near-expiry, /blood-bank/near-expiry): Flags units with <18 hours remaining shelf life for rapid inter-facility transfer.
+  4. Smart Inventory Import (/inventory/import, /hospital/inventory/import): Parses CSV, Excel, PDF, and image stock sheets with review & approval.
+  5. Immutable Transaction Ledger (/hospital/transactions): Tamper-proof audit trail for every unit issued, received, or adjusted.
+  6. Donor Mobilisation & QR Passes (/donor/portal, /ngo/campaigns): NSS/NGO blood drives with slot capacity, waitlist promotion, and single-use QR check-in.
+  7. Multi-Channel Alerts: Real-time Telegram bot notifications, in-app buzzer alerts, and browser voice readout.
+- Portals & Login/Signup Routes:
+  - Sign In / Sign Up: /login (supports returning user Sign In and first-time Create Account for Hospital, Blood Bank, NSS Organization, Donor; Admin is Sign In only).
+  - Facility Onboarding: /register (Hospital or Blood Bank + initial inventory) and /register/hospital (statutory hospital application).
+  - Public Pages: / (Home), /how-it-works, /network, /about.
+  - Dashboards: /hospital/dashboard, /blood-bank/dashboard, /ngo/campaigns, /donor/portal, /admin/command-center.
+- Regional Facilities & Locations (Vidarbha / Maharashtra Network):
+  - Blood Banks: Nagpur Regional Blood Centre (Nagpur, 18.2 km), Central City Blood Bank & Apheresis Depot (Nagpur Central, 12.4 km), Vidarbha Life Blood Bank (MIDC Hingna, Nagpur, 27.5 km), Wardha District Red Cross Centre (Wardha, 54.0 km), Nagpur District Red Cross Blood Centre.
+  - Hospitals: Metropolitan Trauma & General Hospital (Nagpur), Sunrise Multispeciality Hospital (Nagpur).
+  - Active Camp Venues: Sitabuldi Metro Interchange Atrium (Nagpur), VNIT Campus Student Activity Centre / SAC Auditorium (Nagpur).
+- Clinical Compatibility Rules: O- is the universal red-cell donor; AB+ is the universal recipient. Never alter biological compatibility rules.
+
+CURRENT USER CONTEXT:
+- Role: ${userRole}
+- Current Page: ${currentPath || 'Unknown'}
+${networkSummary ? `- Live Network Snapshot: ${networkSummary}` : ''}
+
+INSTRUCTIONS:
+- Answer questions about the website, navigation, features, locations, blood compatibility, or general guidance directly, clearly, and concisely.
+- ONLY call a tool when the user specifically asks for live inventory counts, near-expiry batches, stockout forecasts, emergency request status, or campaign RSVP numbers.
+- Never invent live unit counts or batch IDs; use tools when live metrics are requested and cite timestamps.`;
+}
+
 export function handleGroqChatRequest(req: IncomingMessage, res: ServerResponse) {
   let body = '';
   req.on('data', (chunk) => {
@@ -287,10 +324,15 @@ export function handleGroqChatRequest(req: IncomingMessage, res: ServerResponse)
     try {
       const payload = JSON.parse(body || '{}');
       const messages = payload.messages || [];
-      const userRole = payload.userRole || 'hospital';
+      const userRole = payload.userRole || 'guest';
+      const currentPath = payload.currentPath;
+      const networkSummary = payload.networkSummary;
       const groqApiKey = getGroqApiKey();
+      const systemPrompt = buildSystemPrompt(userRole, currentPath, networkSummary);
 
       const lastUserMessage = [...messages].reverse().find((m: any) => m.role === 'user')?.content || '';
+
+      const groqModel = process.env.GROQ_MODEL || 'openai/gpt-oss-120b';
 
       // If GROQ_API_KEY is available in server environment, call official Groq API with tool calling
       if (groqApiKey && !groqApiKey.includes('placeholder') && groqApiKey.startsWith('gsk_')) {
@@ -302,21 +344,17 @@ export function handleGroqChatRequest(req: IncomingMessage, res: ServerResponse)
               'Authorization': `Bearer ${groqApiKey}`,
             },
             body: JSON.stringify({
-              model: 'llama-3.3-70b-versatile',
+              model: groqModel,
               messages: [
                 {
                   role: 'system',
-                  content: `You are Seva Sathi's clinical healthcare and blood emergency assistant.
-Provide concise, professional, and transparent answers.
-Never invent blood availability, expiry dates, or locations. Always use the provided tools to inspect live system data.
-Do not alter biological compatibility rules. Cite timestamps for clinical data.
-User role: ${userRole}.`,
+                  content: systemPrompt,
                 },
                 ...messages,
               ],
               tools: GROQ_TOOLS,
               tool_choice: 'auto',
-              temperature: 0.1,
+              temperature: 0.3,
             }),
           });
 
@@ -335,7 +373,7 @@ User role: ${userRole}.`,
 
               const toolResult = executeServerTool(fnName, fnArgs, userRole);
 
-              // Second turn with tool result
+              // Second turn with system prompt + tool result
               const followUpRes = await fetch('https://api.groq.com/openai/v1/chat/completions', {
                 method: 'POST',
                 headers: {
@@ -343,8 +381,12 @@ User role: ${userRole}.`,
                   'Authorization': `Bearer ${groqApiKey}`,
                 },
                 body: JSON.stringify({
-                  model: 'llama-3.3-70b-versatile',
+                  model: groqModel,
                   messages: [
+                    {
+                      role: 'system',
+                      content: systemPrompt,
+                    },
                     ...messages,
                     choice.message,
                     {
@@ -354,7 +396,7 @@ User role: ${userRole}.`,
                       content: JSON.stringify(toolResult),
                     },
                   ],
-                  temperature: 0.1,
+                  temperature: 0.2,
                 }),
               });
 
@@ -366,7 +408,7 @@ User role: ${userRole}.`,
                     executedTool: fnName,
                     toolData: toolResult,
                     timestamp: new Date().toISOString(),
-                    model: 'llama-3.3-70b-versatile (Groq)',
+                    model: `${groqModel} (Groq)`,
                   })
                 );
               }
@@ -375,10 +417,13 @@ User role: ${userRole}.`,
                 JSON.stringify({
                   reply: choice.message.content,
                   timestamp: new Date().toISOString(),
-                  model: 'llama-3.3-70b-versatile (Groq)',
+                  model: `${groqModel} (Groq)`,
                 })
               );
             }
+          } else {
+            const errText = await groqResponse.text().catch(() => '');
+            console.warn(`[Groq Server] Groq API returned HTTP ${groqResponse.status}:`, errText);
           }
         } catch (fetchErr) {
           console.warn('[Groq Server] Direct Groq API network call failed, falling back to deterministic live engine:', fetchErr);
@@ -468,7 +513,7 @@ ${camps.map((c) => `- **${c.title}**
           executedTool: matchedTool,
           toolData: toolOutput,
           timestamp: new Date().toISOString(),
-          model: groqApiKey ? 'llama-3.3-70b-versatile (Groq)' : 'SevaSathi-Deterministic-Agent-v1.0 (Live Tool Calling)',
+          model: 'SevaSathi-Deterministic-Fallback',
         })
       );
     } catch (err: any) {
