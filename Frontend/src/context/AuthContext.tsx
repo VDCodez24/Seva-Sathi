@@ -1,8 +1,13 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
-import type { UserRole, UserSession } from '../types';
+import type { BloodGroup, UserRole, UserSession } from '../types';
 import type { OrganizationStatus } from '../types/organization';
-import { supabase } from '../lib/supabase';
+import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import { useAppStore } from '../store/appStore';
+import {
+  mapRoleString,
+  formatAuthErrorMessage,
+  getRoleDisplayLabel,
+} from '../utils/authRouting';
 
 export interface SignUpParams {
   email: string;
@@ -11,18 +16,29 @@ export interface SignUpParams {
   role: UserRole;
   orgName?: string;
   staffTitle?: string;
+  phone?: string;
+  bloodGroup?: BloodGroup;
+  city?: string;
+  address?: string;
+  licenseNumber?: string;
+  registrationNumber?: string;
+  consentEmergencyAlerts?: boolean;
+  consentFutureDrives?: boolean;
 }
 
 export interface SignUpResult {
   requiresEmailConfirmation: boolean;
   session: UserSession | null;
+  profileRecoveryWarning?: string;
 }
 
 interface AuthContextType {
   user: UserSession | null;
   isAuthenticated: boolean;
-  login: (email: string, password: string, intendedRole: UserRole) => Promise<UserSession>;
+  isAuthLoading: boolean;
+  login: (email: string, password: string, intendedRole?: UserRole) => Promise<UserSession>;
   signUp: (params: SignUpParams) => Promise<SignUpResult>;
+  resetPassword: (email: string) => Promise<void>;
   logout: () => Promise<void>;
   updateUserVerification: (status: OrganizationStatus) => void;
   updateUserHospital: (orgId: string, orgName: string) => void;
@@ -40,6 +56,7 @@ interface AuthContextType {
     orgId: string;
     orgName: string;
     userName: string;
+    verificationStatus?: OrganizationStatus;
   }) => UserSession;
 }
 
@@ -58,6 +75,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       return null;
     }
   });
+  const [isAuthLoading, setIsAuthLoading] = useState<boolean>(isSupabaseConfigured);
 
   // Sync user state to localStorage and AppStore
   useEffect(() => {
@@ -74,128 +92,284 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   }, [user, setAppStoreSession, appStoreLogout]);
 
-  // Keep verification status updated in realtime when store organization status changes
-  useEffect(() => {
-    if (user && user.orgId) {
-      const matchedOrg = appState.organizations.find((o) => o.id === user.orgId);
-      if (matchedOrg && matchedOrg.status !== user.verificationStatus) {
-        setUser((prev) => (prev ? { ...prev, verificationStatus: matchedOrg.status } : null));
+  /**
+   * Resolves a verified UserSession from Supabase `profiles` + `organizations`
+   * with safe profile-recovery if the profile row was not yet created.
+   */
+  const buildSessionFromAuthUser = useCallback(
+    async (authUser: { id: string; email?: string; user_metadata?: Record<string, unknown>; app_metadata?: Record<string, unknown> }, accessToken: string): Promise<UserSession> => {
+      const cleanEmail = (authUser.email || '').trim().toLowerCase();
+      const userMeta = (authUser.user_metadata || {}) as Record<string, unknown>;
+      const appMeta = (authUser.app_metadata || {}) as Record<string, unknown>;
+
+      // Query profiles by auth_user_id first, then by email
+      let { data: profile, error: profileErr } = await supabase
+        .from('profiles')
+        .select('*')
+        .or(`auth_user_id.eq.${authUser.id},email.eq.${cleanEmail}`)
+        .limit(1)
+        .maybeSingle();
+
+      if (profileErr) {
+        console.warn('[Auth] Profile lookup warning:', profileErr.message);
       }
+
+      // Determine safe fallback role (never allow self-escalation to admin from user_metadata)
+      const appMetaRole = typeof appMeta.role === 'string' ? mapRoleString(appMeta.role, 'donor') : null;
+      const rawUserMetaRole = typeof userMeta.role === 'string' ? mapRoleString(userMeta.role, 'donor') : 'donor';
+      const safeMetaRole: UserRole =
+        appMetaRole === 'admin'
+          ? 'admin'
+          : rawUserMetaRole === 'admin'
+          ? 'donor'
+          : rawUserMetaRole;
+
+      // Recovery mechanism: if authenticated in Supabase Auth but profile row is missing,
+      // attempt to provision the profile from metadata so the user isn't stuck.
+      if (!profile && cleanEmail) {
+        const recoveredFullName =
+          (typeof userMeta.full_name === 'string' && userMeta.full_name.trim()) ||
+          cleanEmail.split('@')[0];
+        const recoveredOrgId =
+          typeof userMeta.organization_id === 'string' && userMeta.organization_id.trim()
+            ? userMeta.organization_id.trim()
+            : null;
+        const recoveredPhone =
+          typeof userMeta.phone === 'string' && userMeta.phone.trim()
+            ? userMeta.phone.trim()
+            : null;
+
+        const { data: insertedProfile, error: recoveryErr } = await supabase
+          .from('profiles')
+          .upsert(
+            {
+              auth_user_id: authUser.id,
+              email: cleanEmail,
+              full_name: recoveredFullName,
+              role: safeMetaRole.toUpperCase(),
+              organization_id: recoveredOrgId,
+              phone: recoveredPhone,
+              status: 'ACTIVE',
+              last_active_at: new Date().toISOString(),
+            },
+            { onConflict: 'email' }
+          )
+          .select('*')
+          .maybeSingle();
+
+        if (!recoveryErr && insertedProfile) {
+          profile = insertedProfile;
+        } else if (recoveryErr) {
+          console.warn('[Auth] Profile recovery notice:', recoveryErr.message);
+        }
+      }
+
+      if (profile && profile.status === 'DEACTIVATED') {
+        await supabase.auth.signOut().catch(() => {});
+        throw new Error('This account has been deactivated. Please contact your administrator.');
+      }
+
+      if (profile && profile.status === 'SUSPENDED') {
+        await supabase.auth.signOut().catch(() => {});
+        throw new Error('This account is currently suspended pending compliance review.');
+      }
+
+      const actualRole: UserRole = profile
+        ? mapRoleString(profile.role, safeMetaRole)
+        : safeMetaRole;
+
+      let actualOrgId: string =
+        (profile?.organization_id as string) ||
+        (typeof userMeta.organization_id === 'string' ? userMeta.organization_id : '') ||
+        '';
+      let actualOrgName: string =
+        (typeof userMeta.org_name === 'string' && userMeta.org_name) ||
+        (actualRole === 'donor'
+          ? 'Volunteer Blood Donor Network'
+          : actualRole === 'admin'
+          ? 'State Directorate of Health'
+          : 'SevaSetu Network Member');
+      const actualUserName: string =
+        (profile?.full_name as string) ||
+        (typeof userMeta.full_name === 'string' && userMeta.full_name) ||
+        cleanEmail;
+      const staffTitle: string | undefined =
+        (profile?.staff_title as string | undefined) ||
+        (typeof userMeta.staff_title === 'string' ? userMeta.staff_title : undefined);
+      let verificationStatus: OrganizationStatus = 'VERIFIED';
+
+      // Look up organization status from Supabase first, then local store
+      if (actualOrgId) {
+        const { data: orgRecord } = await supabase
+          .from('organizations')
+          .select('id, name, status')
+          .eq('id', actualOrgId)
+          .maybeSingle();
+
+        if (orgRecord) {
+          actualOrgName = orgRecord.name || actualOrgName;
+          verificationStatus = (orgRecord.status as OrganizationStatus) || 'PENDING';
+        } else {
+          const storeOrg = appState.organizations.find((o) => o.id === actualOrgId);
+          if (storeOrg) {
+            actualOrgName = storeOrg.name;
+            verificationStatus = storeOrg.status;
+          }
+        }
+      }
+
+      return {
+        email: cleanEmail,
+        role: actualRole,
+        userName: actualUserName,
+        staffTitle,
+        orgName: actualOrgName,
+        orgId: actualOrgId,
+        phone: (profile?.phone as string | undefined) || (typeof userMeta.phone === 'string' ? userMeta.phone : undefined),
+        verificationStatus,
+        token: accessToken,
+      };
+    },
+    [appState.organizations]
+  );
+
+  // Restore Supabase Auth session on mount & listen for auth state changes
+  useEffect(() => {
+    if (!isSupabaseConfigured) {
+      setIsAuthLoading(false);
+      return;
     }
-  }, [appState.organizations, user]);
+
+    let mounted = true;
+
+    const restoreSession = async () => {
+      try {
+        if (sessionStorage.getItem('raktsetu_explicit_logout') === 'true') {
+          if (mounted) {
+            setUser(null);
+            setIsAuthLoading(false);
+          }
+          return;
+        }
+
+        const { data: { session } } = await supabase.auth.getSession();
+        if (session?.user && mounted) {
+          const restored = await buildSessionFromAuthUser(session.user, session.access_token);
+          if (mounted) {
+            setUser(restored);
+          }
+        } else if (mounted) {
+          // Clear stale fake/expired local session if Supabase has no active session
+          setUser((prev) => (prev && prev.token?.startsWith('auth_') ? prev : null));
+        }
+      } catch (err) {
+        console.warn('[Auth] Session restoration error:', err);
+      } finally {
+        if (mounted) setIsAuthLoading(false);
+      }
+    };
+
+    restoreSession();
+
+    const { data: { subscription } } = supabase.auth.onAuthStateChange(async (event, session) => {
+      if (!mounted) return;
+      if (event === 'SIGNED_OUT') {
+        setUser(null);
+        return;
+      }
+      if ((event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED') && session?.user) {
+        try {
+          const refreshed = await buildSessionFromAuthUser(session.user, session.access_token);
+          if (mounted) {
+            sessionStorage.removeItem('raktsetu_explicit_logout');
+            setUser(refreshed);
+          }
+        } catch (err) {
+          console.warn('[Auth] Auth state refresh error:', err);
+        }
+      }
+    });
+
+    return () => {
+      mounted = false;
+      subscription.unsubscribe();
+    };
+  }, [buildSessionFromAuthUser]);
 
   /**
-   * Real Authentication via Supabase with Strict Role Enforcement
+   * Real Authentication via Supabase
+   * Determines the user's actual role from trusted database/profile records.
    */
-  const mapRoleString = (raw: string, fallback: UserRole): UserRole => {
-    const r = (raw || '').toLowerCase();
-    if (r === 'admin' || r.includes('admin')) return 'admin';
-    if (r === 'hospital_staff' || r.includes('staff')) return 'hospital_staff';
-    if (r === 'blood_bank' || r.includes('bank')) return 'blood_bank';
-    if (r === 'ngo' || r.includes('ngo')) return 'ngo';
-    if (r === 'donor' || r.includes('donor')) return 'donor';
-    if (r === 'hospital' || r.includes('hospital')) return 'hospital';
-    return fallback;
-  };
-
   const login = async (
     email: string,
     password: string,
-    intendedRole: UserRole
+    intendedRole?: UserRole
   ): Promise<UserSession> => {
+    if (!isSupabaseConfigured) {
+      throw new Error(
+        'Authentication service is not configured. Please set VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY in your .env file.'
+      );
+    }
+
     const cleanEmail = email.trim().toLowerCase();
+    if (!cleanEmail || !password) {
+      throw new Error('Please enter both your email address and password.');
+    }
 
     const { data, error } = await supabase.auth.signInWithPassword({
       email: cleanEmail,
       password,
     });
 
-    if (error) {
-      throw new Error(error.message || 'Invalid email or password.');
+    if (error || !data.user || !data.session) {
+      throw new Error(formatAuthErrorMessage(error?.message));
     }
 
-    const token = data.session?.access_token || '';
-    const meta = (data.user?.user_metadata || {}) as Record<string, string | undefined>;
+    const session = await buildSessionFromAuthUser(data.user, data.session.access_token);
 
-    let actualRole: UserRole = intendedRole;
-    let actualOrgId = meta.organization_id || '';
-    let actualOrgName = meta.org_name || 'SevaSetu Network Member';
-    let actualUserName = meta.full_name || cleanEmail;
-    let staffTitle: string | undefined = meta.staff_title;
-    let verificationStatus: OrganizationStatus = 'VERIFIED';
-
-    // Fetch user profile from Supabase
-    const { data: profile } = await supabase
-      .from('profiles')
-      .select('*')
-      .eq('email', cleanEmail)
-      .maybeSingle();
-
-    if (profile) {
-      actualRole = mapRoleString(profile.role, intendedRole);
-      actualUserName = profile.full_name || actualUserName;
-      actualOrgId = profile.organization_id || actualOrgId;
-      staffTitle = profile.staff_title || staffTitle;
-    } else if (meta.role) {
-      actualRole = mapRoleString(meta.role, intendedRole);
+    // Optional strict portal check only when caller explicitly requests a specific role
+    if (intendedRole) {
+      const isHospitalMatch =
+        intendedRole === 'hospital' &&
+        (session.role === 'hospital' || session.role === 'hospital_staff');
+      if (session.role !== intendedRole && !isHospitalMatch) {
+        await supabase.auth.signOut().catch(() => {});
+        const label = getRoleDisplayLabel(session.role);
+        throw new Error(
+          `This account is registered as a ${label} account. Please sign in using the ${label} portal.`
+        );
+      }
     }
-
-    // Strict Role Enforcement: selected portal role must match authenticated user's role
-    const isHospitalMatch =
-      (intendedRole === 'hospital' && (actualRole === 'hospital' || actualRole === 'hospital_staff')) ||
-      (intendedRole === 'hospital_staff' && actualRole === 'hospital_staff');
-
-    const roleMatches =
-      actualRole === intendedRole ||
-      (intendedRole === 'hospital' && actualRole === 'hospital_staff');
-
-    if (!roleMatches && !isHospitalMatch) {
-      await supabase.auth.signOut().catch(() => {});
-      let roleLabel = 'Hospital';
-      if (actualRole === 'blood_bank') roleLabel = 'Blood Bank';
-      else if (actualRole === 'admin') roleLabel = 'Admin';
-      else if (actualRole === 'ngo') roleLabel = 'NSS Organization';
-      else if (actualRole === 'donor') roleLabel = 'Donor';
-
-      throw new Error(
-        `This account is registered as a ${roleLabel} account. Please use the ${roleLabel} login option.`
-      );
-    }
-
-    // Find current organization verification status from store
-    const currentOrg = actualOrgId ? appState.organizations.find((o) => o.id === actualOrgId) : undefined;
-    if (currentOrg) {
-      verificationStatus = currentOrg.status;
-      actualOrgName = currentOrg.name;
-    }
-
-    if (verificationStatus === 'SUSPENDED') {
-      console.warn(`[Auth] Facility ${actualOrgName} is currently SUSPENDED.`);
-    }
-
-    const session: UserSession = {
-      email: cleanEmail,
-      role: actualRole,
-      userName: actualUserName,
-      staffTitle,
-      orgName: actualOrgName,
-      orgId: actualOrgId,
-      verificationStatus,
-      token,
-    };
 
     sessionStorage.removeItem('raktsetu_explicit_logout');
-    setAppStoreSession(actualRole, cleanEmail, actualOrgName);
+    setAppStoreSession(session.role, cleanEmail, session.orgName);
     setUser(session);
     return session;
   };
 
   /**
-   * Real First-Time User Sign Up via Supabase Auth
+   * Real First-Time User Sign Up via Supabase Auth + Profile & Organization Creation
    */
   const signUp = async (params: SignUpParams): Promise<SignUpResult> => {
+    if (params.role === 'admin') {
+      throw new Error('Administrator accounts cannot be created via public registration.');
+    }
+
+    if (!isSupabaseConfigured) {
+      throw new Error(
+        'Authentication service is not configured. Please set VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY in your .env file.'
+      );
+    }
+
     const cleanEmail = params.email.trim().toLowerCase();
     const roleUpper = params.role.toUpperCase();
+    const isOrgRole = params.role === 'hospital' || params.role === 'blood_bank' || params.role === 'ngo';
+    const generatedOrgId = isOrgRole
+      ? 'ORG-' +
+        (params.role === 'blood_bank' ? 'BANK-' : params.role === 'ngo' ? 'NGO-' : 'HOSP-') +
+        Math.random().toString(36).substring(2, 8).toUpperCase()
+      : '';
+
     const orgName =
       params.orgName?.trim() ||
       (params.role === 'donor'
@@ -208,54 +382,158 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       email: cleanEmail,
       password: params.password,
       options: {
+        emailRedirectTo: `${window.location.origin}/login`,
         data: {
           full_name: params.fullName.trim(),
           role: params.role,
           org_name: orgName,
+          organization_id: generatedOrgId || undefined,
           staff_title: params.staffTitle,
+          phone: params.phone?.trim(),
+          blood_group: params.bloodGroup,
+          city: params.city?.trim(),
+          address: params.address?.trim(),
+          license_number: params.licenseNumber?.trim(),
+          registration_number: params.registrationNumber?.trim(),
+          consent_emergency_alerts: params.consentEmergencyAlerts ?? true,
+          consent_future_drives: params.consentFutureDrives ?? true,
         },
       },
     });
 
     if (error) {
-      throw new Error(error.message || 'Unable to create account.');
+      throw new Error(formatAuthErrorMessage(error.message));
     }
 
-    // Best-effort profile record sync (works immediately when session is active)
-    if (data.session) {
-      await supabase
-        .from('profiles')
-        .upsert(
-          {
-            email: cleanEmail,
-            full_name: params.fullName.trim(),
-            role: roleUpper,
-            staff_title: params.staffTitle || null,
-            status: 'ACTIVE',
-            last_active_at: new Date().toISOString(),
-          },
-          { onConflict: 'email' }
-        )
-        .then(() => {}, () => {});
+    // Supabase returns a user with empty identities array when email is already registered (if confirmation is enabled)
+    if (data.user && Array.isArray(data.user.identities) && data.user.identities.length === 0) {
+      throw new Error('An account with this email already exists. Please sign in instead.');
+    }
 
-      const session: UserSession = {
+    // If email confirmation is required, the DB trigger on auth.users creates the profile/org
+    if (!data.session || !data.user) {
+      return { requiresEmailConfirmation: true, session: null };
+    }
+
+    let profileRecoveryWarning: string | undefined;
+    let verificationStatus: OrganizationStatus = isOrgRole ? 'PENDING' : 'VERIFIED';
+
+    // 1. Create PENDING organization record if this is an organization role
+    if (isOrgRole && generatedOrgId) {
+      const { error: orgErr } = await supabase.from('organizations').upsert(
+        {
+          id: generatedOrgId,
+          name: orgName,
+          code: generatedOrgId.substring(0, 32),
+          type: params.role,
+          status: 'PENDING',
+          license_number: params.licenseNumber?.trim() || params.registrationNumber?.trim() || 'LIC-' + Date.now(),
+          registration_number: params.registrationNumber?.trim() || params.licenseNumber?.trim() || 'REG-' + Date.now(),
+          address: params.address?.trim() || 'Pending Address Verification',
+          city: params.city?.trim() || 'Nagpur',
+          state: 'Maharashtra',
+          pincode: '440001',
+          primary_phone: params.phone?.trim() || 'Not Provided',
+          email: cleanEmail,
+          contact_person: params.fullName.trim(),
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: 'id' }
+      );
+
+      if (orgErr) {
+        console.warn('[SignUp] Organization record warning:', orgErr.message);
+        profileRecoveryWarning =
+          'Your account was created, but organization details could not be fully synced. You can complete your profile after signing in.';
+      }
+    }
+
+    // 2. Create/update profile record
+    const { error: profErr } = await supabase.from('profiles').upsert(
+      {
+        auth_user_id: data.user.id,
         email: cleanEmail,
-        role: params.role,
-        userName: params.fullName.trim(),
-        staffTitle: params.staffTitle,
-        orgName,
-        orgId: '',
-        verificationStatus: 'VERIFIED',
-        token: data.session.access_token,
-      };
+        full_name: params.fullName.trim(),
+        role: roleUpper,
+        organization_id: generatedOrgId || null,
+        staff_title: params.staffTitle || null,
+        phone: params.phone?.trim() || null,
+        status: 'ACTIVE',
+        last_active_at: new Date().toISOString(),
+      },
+      { onConflict: 'email' }
+    );
 
-      sessionStorage.removeItem('raktsetu_explicit_logout');
-      setAppStoreSession(params.role, cleanEmail, orgName);
-      setUser(session);
-      return { requiresEmailConfirmation: false, session };
+    if (profErr) {
+      console.warn('[SignUp] Profile record warning:', profErr.message);
+      profileRecoveryWarning =
+        profileRecoveryWarning ||
+        'Your account was created, but your profile record is still syncing. Please refresh or sign in again.';
     }
 
-    return { requiresEmailConfirmation: true, session: null };
+    // 3. Create donor_profiles record if role === 'donor'
+    if (params.role === 'donor') {
+      const donorId = 'DNR-' + data.user.id.replace(/-/g, '').substring(0, 8).toUpperCase();
+      const { error: donorErr } = await supabase.from('donor_profiles').upsert(
+        {
+          id: donorId,
+          full_name: params.fullName.trim(),
+          email: cleanEmail,
+          phone: params.phone?.trim() || 'Not Provided',
+          blood_group: params.bloodGroup || 'O+',
+          city: params.city?.trim() || 'Nagpur',
+          consent_emergency_alerts: params.consentEmergencyAlerts ?? true,
+          consent_future_drives: params.consentFutureDrives ?? true,
+        },
+        { onConflict: 'email' }
+      );
+
+      if (donorErr) {
+        console.warn('[SignUp] Donor profile warning:', donorErr.message);
+      }
+    }
+
+    const session: UserSession = {
+      email: cleanEmail,
+      role: params.role,
+      userName: params.fullName.trim(),
+      staffTitle: params.staffTitle,
+      orgName,
+      orgId: generatedOrgId,
+      phone: params.phone?.trim(),
+      address: params.address?.trim(),
+      city: params.city?.trim(),
+      verificationStatus,
+      token: data.session.access_token,
+    };
+
+    sessionStorage.removeItem('raktsetu_explicit_logout');
+    setAppStoreSession(params.role, cleanEmail, orgName);
+    setUser(session);
+    return { requiresEmailConfirmation: false, session, profileRecoveryWarning };
+  };
+
+  /**
+   * Password Reset via Supabase Auth
+   */
+  const resetPassword = async (email: string): Promise<void> => {
+    if (!isSupabaseConfigured) {
+      throw new Error(
+        'Authentication service is not configured. Please set VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY in your .env file.'
+      );
+    }
+    const cleanEmail = email.trim().toLowerCase();
+    if (!cleanEmail) {
+      throw new Error('Please enter your email address to receive a password reset link.');
+    }
+
+    const { error } = await supabase.auth.resetPasswordForEmail(cleanEmail, {
+      redirectTo: `${window.location.origin}/login`,
+    });
+
+    if (error) {
+      throw new Error(formatAuthErrorMessage(error.message));
+    }
   };
 
   /**
@@ -263,7 +541,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
    */
   const logout = async () => {
     try {
-      await supabase.auth.signOut();
+      if (isSupabaseConfigured) {
+        await supabase.auth.signOut();
+      }
     } catch {
       // ignore
     }
@@ -297,6 +577,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       orgId: string;
       orgName: string;
       userName: string;
+      verificationStatus?: OrganizationStatus;
     }): UserSession => {
       const cleanEmail = params.email.trim().toLowerCase();
       const session: UserSession = {
@@ -305,7 +586,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         userName: params.userName,
         orgName: params.orgName,
         orgId: params.orgId,
-        verificationStatus: 'VERIFIED',
+        verificationStatus: params.verificationStatus || 'PENDING',
         token: 'auth_' + Math.random().toString(36).substring(2),
       };
 
@@ -345,33 +626,20 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           console.error('Failed to sync updated profile state', e);
         }
 
-        // Also update local registered org if present
-        try {
-          const rawReg = localStorage.getItem('raktsetu_registered_org_v1');
-          if (rawReg) {
-            const regData = JSON.parse(rawReg);
-            if (profileData.orgName) regData.organizationName = profileData.orgName;
-            if (profileData.userName) regData.adminName = profileData.userName;
-            if (profileData.phone) regData.contactNumber = profileData.phone;
-            if (profileData.address) regData.address = profileData.address;
-            if (profileData.city) regData.city = profileData.city;
-            localStorage.setItem('raktsetu_registered_org_v1', JSON.stringify(regData));
-          }
-        } catch {}
-
         // Also attempt non-blocking background Supabase sync
-        if (prev.email) {
+        if (prev.email && isSupabaseConfigured) {
           Promise.resolve(
             supabase
               .from('profiles')
               .update({
                 full_name: updated.userName,
                 staff_title: updated.staffTitle,
+                phone: updated.phone,
               })
               .eq('email', prev.email)
           ).catch(() => {});
         }
-        if (prev.orgId) {
+        if (prev.orgId && isSupabaseConfigured) {
           Promise.resolve(
             supabase
               .from('organizations')
@@ -397,8 +665,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       value={{
         user,
         isAuthenticated: !!user,
+        isAuthLoading,
         login,
         signUp,
+        resetPassword,
         logout,
         updateUserVerification,
         updateUserHospital,

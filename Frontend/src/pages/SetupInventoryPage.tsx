@@ -69,6 +69,10 @@ export const SetupInventoryPage: React.FC = () => {
     try {
       // 1. Persist directly to Supabase (organizations, inventories, profiles, auth)
       const res = await supabaseService.registerOrganizationAndInventory(data, inventory);
+      if (!res.success && res.error) {
+        setErrorMessage(res.error);
+        return;
+      }
       const effectiveOrgId = res.orgId || data.organizationId || ('ORG-' + Math.random().toString(36).substring(2, 7).toUpperCase());
       const effectiveOrgName = data.organizationName || 'New Medical Facility';
       const userRole: UserRole = data.organizationType === 'blood_bank' ? 'blood_bank' : 'hospital';
@@ -79,7 +83,7 @@ export const SetupInventoryPage: React.FC = () => {
         name: effectiveOrgName,
         code: effectiveOrgId.substring(0, 32),
         type: data.organizationType || 'hospital',
-        status: 'VERIFIED',
+        status: 'PENDING',
         joinCode: effectiveOrgId + '-7842',
         licenseNumber: data.organizationId || ('LIC-' + Date.now()),
         location: {
@@ -190,14 +194,17 @@ export const SetupInventoryPage: React.FC = () => {
       // 4. Mark registration completed in context
       completeRegistration();
 
-      // 5. Establish authenticated user session
-      loginAsRegisteredOrganization({
-        email: data.email || 'director@facility.org',
-        role: userRole,
-        orgId: effectiveOrgId,
-        orgName: effectiveOrgName,
-        userName: data.adminName || effectiveOrgName,
-      });
+      // 5. Establish authenticated user session only if email confirmation is not pending
+      if (!res.requiresEmailConfirmation) {
+        loginAsRegisteredOrganization({
+          email: data.email || 'director@facility.org',
+          role: userRole,
+          orgId: effectiveOrgId,
+          orgName: effectiveOrgName,
+          userName: data.adminName || effectiveOrgName,
+          verificationStatus: 'PENDING',
+        });
+      }
 
       // 6. Navigate to confirmation page
       navigate('/setup-complete');

@@ -8,7 +8,9 @@ const envUrl = import.meta.env.VITE_SUPABASE_URL;
 const envAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY;
 
 const isPlaceholderUrl = !envUrl || envUrl.includes('your-project') || !envUrl.startsWith('http');
-const isPlaceholderKey = !envAnonKey || envAnonKey === 'your-anon-key';
+const isPlaceholderKey = !envAnonKey || envAnonKey === 'your-anon-key' || envAnonKey === 'your-supabase-publishable-key';
+
+export const isSupabaseConfigured = !isPlaceholderUrl && !isPlaceholderKey;
 
 const supabaseUrl = !isPlaceholderUrl ? envUrl : 'https://placeholder.supabase.co';
 const supabaseAnonKey = !isPlaceholderKey ? envAnonKey : 'placeholder-anon-key';
@@ -293,39 +295,88 @@ export const supabaseService = {
   async registerOrganizationAndInventory(
     data: OrganizationRegistrationData,
     inventory: Record<BloodGroup, number>
-  ): Promise<{ success: boolean; orgId: string; error?: string }> {
+  ): Promise<{ success: boolean; orgId: string; error?: string; requiresEmailConfirmation?: boolean }> {
     const rawId = data.organizationId?.trim();
     const orgId = rawId || (data.organizationType === 'blood_bank' ? 'ORG-BANK-' : 'ORG-HOSP-') + Math.random().toString(36).substring(2, 8).toUpperCase();
-    const cleanEmail = (data.email || 'director@facility.org').trim().toLowerCase();
+    const cleanEmail = (data.email || '').trim().toLowerCase();
 
-    // 1. Organization Record Payload
-    const orgPayload = {
-      id: orgId,
-      name: data.organizationName || 'New Healthcare Facility',
-      code: orgId.substring(0, 32),
-      type: data.organizationType || 'hospital',
-      status: 'VERIFIED',
-      license_number: data.organizationId || ('LIC-' + Date.now()),
-      registration_number: data.organizationId || ('REG-' + Date.now()),
-      address: data.address || 'Civil Lines Medical Corridor',
-      city: data.city || 'Regional Center',
-      state: 'Maharashtra',
-      pincode: '440001',
-      latitude: 21.1458,
-      longitude: 79.0882,
-      primary_phone: data.contactNumber || '+91 712 2500000',
-      emergency_phone: data.contactNumber || '+91 712 2500000',
-      email: cleanEmail,
-      contact_person: data.adminName || 'Medical Superintendent',
-      website: 'https://' + (data.organizationName || 'facility').toLowerCase().replace(/[^a-z0-9]/g, '') + '.org',
-      verified_by: 'State Medical Administrator',
-      verified_at: new Date().toISOString(),
-      updated_at: new Date().toISOString(),
-    };
+    if (!isSupabaseConfigured) {
+      return {
+        success: false,
+        orgId,
+        error: 'Supabase authentication is not configured. Set VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY in your .env file.',
+      };
+    }
 
-    let supabaseSuccess = false;
+    if (!cleanEmail || !data.password || data.password.length < 6) {
+      return {
+        success: false,
+        orgId,
+        error: 'Valid email and password (minimum 6 characters) are required.',
+      };
+    }
 
     try {
+      // 1. Create Supabase Auth user first so subsequent RLS-protected inserts have an authenticated identity
+      const { data: authData, error: authErr } = await supabase.auth.signUp({
+        email: cleanEmail,
+        password: data.password,
+        options: {
+          data: {
+            full_name: data.adminName || data.organizationName,
+            role: data.organizationType === 'blood_bank' ? 'blood_bank' : 'hospital',
+            organization_id: orgId,
+            org_name: data.organizationName || 'New Healthcare Facility',
+            phone: data.contactNumber,
+            city: data.city,
+            address: data.address,
+            license_number: data.organizationId,
+          },
+        },
+      });
+
+      if (authErr) {
+        return { success: false, orgId, error: authErr.message };
+      }
+
+      if (authData.user && Array.isArray(authData.user.identities) && authData.user.identities.length === 0) {
+        return {
+          success: false,
+          orgId,
+          error: 'An account with this email already exists. Please sign in instead.',
+        };
+      }
+
+      // If email confirmation is required, the DB trigger handles profile/org creation
+      if (!authData.session) {
+        return { success: true, orgId, requiresEmailConfirmation: true };
+      }
+
+      // 2. Organization Record Payload (PENDING until verified by admin)
+      const orgPayload = {
+        id: orgId,
+        name: data.organizationName || 'New Healthcare Facility',
+        code: orgId.substring(0, 32),
+        type: data.organizationType || 'hospital',
+        status: 'PENDING',
+        license_number: data.organizationId || ('LIC-' + Date.now()),
+        registration_number: data.organizationId || ('REG-' + Date.now()),
+        address: data.address || 'Civil Lines Medical Corridor',
+        city: data.city || 'Regional Center',
+        state: 'Maharashtra',
+        pincode: '440001',
+        latitude: 21.1458,
+        longitude: 79.0882,
+        primary_phone: data.contactNumber || '+91 712 2500000',
+        emergency_phone: data.contactNumber || '+91 712 2500000',
+        email: cleanEmail,
+        contact_person: data.adminName || 'Medical Superintendent',
+        website: 'https://' + (data.organizationName || 'facility').toLowerCase().replace(/[^a-z0-9]/g, '') + '.org',
+        updated_at: new Date().toISOString(),
+      };
+
+      let supabaseSuccess = false;
+
       // Upsert Organization in Supabase
       const { error: orgErr } = await supabase
         .from('organizations')
@@ -334,11 +385,10 @@ export const supabaseService = {
       if (orgErr) {
         console.warn('[Supabase] Organization upsert notice:', orgErr.message);
       } else {
-        console.log('[Supabase] Successfully saved organization to Supabase:', orgId);
         supabaseSuccess = true;
       }
 
-      // 2. Initial Inventory in Supabase
+      // 3. Initial Inventory in Supabase
       if (data.organizationType === 'blood_bank') {
         const bankRows = Object.entries(inventory).map(([group, units]) => {
           const physicalStock = Math.round(Number(units) * 0.45 * 10) / 10;
@@ -360,9 +410,6 @@ export const supabaseService = {
 
         if (bankInvErr) {
           console.warn('[Supabase] Blood bank inventory notice:', bankInvErr.message);
-        } else {
-          console.log('[Supabase] Successfully saved blood bank inventory rows to Supabase');
-          supabaseSuccess = true;
         }
       } else {
         // Hospital Blood Inventory
@@ -387,19 +434,18 @@ export const supabaseService = {
 
         if (hospInvErr) {
           console.warn('[Supabase] Hospital inventory notice:', hospInvErr.message);
-        } else {
-          console.log('[Supabase] Successfully saved hospital blood inventory to Supabase');
-          supabaseSuccess = true;
         }
       }
 
-      // 3. User Profile in Supabase
+      // 4. User Profile in Supabase
       const profilePayload = {
+        auth_user_id: authData.user?.id,
         email: cleanEmail,
         full_name: data.adminName || data.organizationName,
         role: data.organizationType === 'blood_bank' ? 'BLOOD_BANK' : 'HOSPITAL',
         organization_id: orgId,
         staff_title: 'Medical Superintendent / Administrator',
+        phone: data.contactNumber || null,
         status: 'ACTIVE',
         last_active_at: new Date().toISOString(),
       };
@@ -411,30 +457,10 @@ export const supabaseService = {
       if (profErr) {
         console.warn('[Supabase] Profile upsert notice:', profErr.message);
       } else {
-        console.log('[Supabase] Profile registered successfully in Supabase');
         supabaseSuccess = true;
       }
 
-      // 4. Supabase Auth Sign Up (if password provided)
-      if (data.password && data.password.length >= 6) {
-        try {
-          await supabase.auth.signUp({
-            email: cleanEmail,
-            password: data.password,
-            options: {
-              data: {
-                full_name: data.adminName || data.organizationName,
-                role: data.organizationType === 'blood_bank' ? 'blood_bank' : 'hospital',
-                organization_id: orgId,
-              },
-            },
-          });
-        } catch (authErr) {
-          console.warn('[Supabase] Auth signup notice:', authErr);
-        }
-      }
-
-      return { success: supabaseSuccess, orgId };
+      return { success: supabaseSuccess, orgId, requiresEmailConfirmation: false };
     } catch (err: unknown) {
       console.warn('[Supabase] Registration database call ended with notice:', err);
       return { success: false, orgId, error: err instanceof Error ? err.message : 'Database error' };
